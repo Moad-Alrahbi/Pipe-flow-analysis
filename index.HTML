@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Engineering Flow Analysis Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f8f9fa; margin: 20px; }
+        .container { max-width: 1100px; margin: auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
+        h1 { color: #2c3e50; border-bottom: 3px solid #3498db; padding-bottom: 10px; }
+        .grid-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 25px; background: #eef2f7; padding: 20px; border-radius: 8px; }
+        label { display: block; font-weight: bold; margin-bottom: 5px; color: #34495e; }
+        input { width: 90%; padding: 10px; border: 1px solid #ced4da; border-radius: 5px; }
+        
+        .fittings-section { margin-top: 20px; }
+        .fittings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .fitting-item { display: flex; justify-content: space-between; align-items: center; padding: 5px 15px; background: #fff; border: 1px solid #dee2e6; border-radius: 4px; }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 30px; }
+        th { background-color: #3498db; color: white; padding: 12px; font-size: 13px; }
+        td { padding: 10px; border: 1px solid #dee2e6; text-align: center; font-size: 14px; }
+        tr:nth-child(even) { background-color: #f2f2f2; }
+        
+        .calc-btn { background-color: #27ae60; color: white; padding: 15px 30px; border: none; border-radius: 5px; font-size: 16px; cursor: pointer; width: 100%; margin-top: 20px; }
+        .calc-btn:hover { background-color: #219150; }
+
+        .charts-wrapper { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 15px; margin-top: 30px; }
+        .chart-box { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 10px; height: 260px; }
+
+        .verdict-good { color: #27ae60; font-weight: bold; }
+        .verdict-warn { color: #f39c12; font-weight: bold; }
+        .verdict-bad { color: #e74c3c; font-weight: bold; }
+
+        #best-result-box {
+            margin-top: 20px;
+            padding: 20px;
+            background-color: #d4edda;
+            border: 2px solid #c3e6cb;
+            border-radius: 8px;
+            color: #155724;
+            display: none;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>Water Transport System Analysis</h1>
+    
+    <div class="grid-inputs">
+        <div><label>Flow Rate (m³/h):</label><input type="number" id="flow_h" value="51.42" step="0.1"></div>
+        <div><label>Roughness ε (inches):</label><input type="number" id="roughness_in" value="0.0018" step="0.0001"></div>
+        <div><label>Pipe Length (m):</label><input type="number" id="pipe_L" value="200"></div>
+        <div><label>Elevation Diff (m):</label><input type="number" id="elev_z" value="15"></div>
+        <div><label>Diameters (in) (e.g. 2, 4, 6):</label><input type="text" id="diameters_list" value="2, 4, 6"></div>
+    </div>
+
+    <div class="fittings-section">
+        <h3>Step 2: Fitting Quantities (L/D Ratios)</h3>
+        <div class="fittings-grid">
+            <div class="fitting-item">Globe valve (350) <input type="number" class="f-qty" data-ld="350" value="0"></div>
+            <div class="fitting-item">Angle valve (170) <input type="number" class="f-qty" data-ld="170" value="0"></div>
+            <div class="fitting-item">Gate valve (7) <input type="number" class="f-qty" data-ld="7" value="0"></div>
+            <div class="fitting-item">Check valve (110) <input type="number" class="f-qty" data-ld="110" value="0"></div>
+            <div class="fitting-item">90° Std Elbow (32) <input type="number" class="f-qty" data-ld="32" value="0"></div>
+            <div class="fitting-item">45° Std Elbow (15) <input type="number" class="f-qty" data-ld="15" value="0"></div>
+            <div class="fitting-item">90° L-Radius Elbow (20) <input type="number" class="f-qty" data-ld="20" value="0"></div>
+            <div class="fitting-item">Tee: Flow-through (20) <input type="number" class="f-qty" data-ld="20" value="0"></div>
+            <div class="fitting-item">Tee: Branch (60) <input type="number" class="f-qty" data-ld="60" value="0"></div>
+            <div class="fitting-item">Coupling / Union (2) <input type="number" class="f-qty" data-ld="2" value="0"></div>
+        </div>
+    </div>
+
+    <button class="calc-btn" onclick="calculate()">Analyze System Scenarios</button>
+
+    <div class="charts-wrapper">
+        <div class="chart-box"><canvas id="chartPowerVel"></canvas></div>
+        <div class="chart-box"><canvas id="chartEnergy"></canvas></div> 
+        <div class="chart-box"><canvas id="chartSystemGuide"></canvas></div> 
+        <div class="chart-box"><canvas id="chartTotalHead"></canvas></div>
+        <div class="chart-box"><canvas id="chartMajor"></canvas></div>
+        <div class="chart-box"><canvas id="chartMinor"></canvas></div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>D (in)</th>
+                <th>Velocity (m/s)</th>
+                <th>Verdict (Target: 1.81m/s)</th>
+                <th>Major Head Loss (m)</th>
+                <th>Minor Head Loss (m)</th>
+                <th>Pump Head (m)</th>
+                <th>Pump Power (W)</th>
+            </tr>
+        </thead>
+        <tbody id="resultsTable"></tbody>
+    </table>
+
+    <div id="best-result-box"></div>
+</div>
+
+<script>
+let chartInstances = {};
+
+function calculate() {
+    const targetV = 1.81; // New Target Velocity
+    const Q_h = parseFloat(document.getElementById('flow_h').value);
+    const Q_s = Q_h / 3600; 
+    const epsilon_in = parseFloat(document.getElementById('roughness_in').value);
+    const L = parseFloat(document.getElementById('pipe_L').value);
+    const z2 = parseFloat(document.getElementById('elev_z').value);
+    const dStr = document.getElementById('diameters_list').value;
+    const diameters = dStr.split(',').map(d => parseFloat(d.trim()));
+
+    const rho = 1000, mu = 0.001, g = 9.81;
+    const m_dot = Q_s * rho;
+
+    let total_LD_fittings = 0;
+    document.querySelectorAll('.f-qty').forEach(item => {
+        total_LD_fittings += (parseFloat(item.value) || 0) * parseFloat(item.dataset.ld);
+    });
+
+    const tbody = document.getElementById('resultsTable');
+    tbody.innerHTML = "";
+
+    let labels = [], vData = [], pData = [], headData = [], majorData = [], minorData = [], energyData = [];
+    
+    let bestD = null;
+    let closestVelocity = -1;
+    let minDifference = Infinity;
+
+    diameters.forEach(D1 => {
+        if (isNaN(D1) || D1 <= 0) return;
+
+        const D_m = D1 / 39.37;
+        const A = (Math.PI * Math.pow(D_m, 2)) / 4;
+        const v = Q_s / A;
+        const Re = (v * rho * D_m) / mu;
+        const f = 0.001375 * (1 + Math.pow((20000 * (epsilon_in / D1)) + (1000000 / Re), 1/3));
+
+        const F_major = 4 * f * (L / D_m) * (Math.pow(v, 2) / 2);
+        const F_minor = 4 * f * (total_LD_fittings) * (Math.pow(v, 2) / 2);
+        const F_total = F_major + F_minor;
+
+        const h_major = F_major / g;
+        const h_minor = F_minor / g;
+        const h_p = z2 + (F_total / g);
+        const power = h_p * g * m_dot;
+        const energyCons = power / Q_s;
+
+        let diff = Math.abs(v - targetV);
+        let verdictText = "";
+        let verdictClass = "";
+
+        if (diff < 0.25) { // Slightly tighter tolerance for specific targets
+            verdictText = "✅ Excellent Match";
+            verdictClass = "verdict-good";
+        } else if (v > 3.0) {
+            verdictText = "❌ High Erosion";
+            verdictClass = "verdict-bad";
+        } else if (v < 0.8) {
+            verdictText = "⚠️ Low Velocity";
+            verdictClass = "verdict-warn";
+        } else {
+            verdictText = "Acceptable";
+        }
+
+        if (diff < minDifference) {
+            minDifference = diff;
+            bestD = D1;
+            closestVelocity = v;
+        }
+
+        labels.push(D1 + " in");
+        vData.push(v.toFixed(3));
+        pData.push(power.toFixed(0));
+        headData.push(h_p.toFixed(3)); 
+        majorData.push(h_major.toFixed(3));
+        minorData.push(h_minor.toFixed(3));
+        energyData.push(energyCons.toFixed(0));
+
+        tbody.innerHTML += `
+            <tr>
+                <td>${D1}"</td>
+                <td>${v.toFixed(3)}</td>
+                <td class="${verdictClass}">${verdictText}</td>
+                <td>${h_major.toFixed(3)}</td>
+                <td>${h_minor.toFixed(3)}</td>
+                <td>${h_p.toFixed(2)}</td>
+                <td>${power.toLocaleString(undefined, {maximumFractionDigits: 0})}</td>
+            </tr>`;
+    });
+
+    const bestBox = document.getElementById('best-result-box');
+    bestBox.style.display = "block";
+    bestBox.innerHTML = `<h3>⭐ Recommendation ⭐</h3>
+                         <p>The best pipe diameter for this application is <strong>${bestD}"</strong>.</p>
+                         <p>It provides a velocity of <strong>${closestVelocity.toFixed(3)} m/s</strong>, which is the closest to the target of 1.81 m/s.</p>`;
+
+    updateCharts(labels, vData, pData, headData, majorData, minorData, energyData, targetV);
+}
+
+function updateCharts(labels, vData, pData, headData, majorData, minorData, energyData, targetV) {
+    for (let key in chartInstances) { chartInstances[key].destroy(); }
+    const options = { maintainAspectRatio: false, responsive: true };
+
+    chartInstances.pv = new Chart(document.getElementById('chartPowerVel'), {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                { label: 'Power (W)', data: pData, backgroundColor: '#3498db', yAxisID: 'y' },
+                { label: 'Velocity (m/s)', data: vData, type: 'line', borderColor: '#e74c3c', yAxisID: 'y1' }
+            ]
+        },
+        options: { ...options, scales: { y: { position: 'left', title: {display: true, text: 'Watts'} }, y1: { position: 'right', grid: { drawOnChartArea: false }, title: {display: true, text: 'm/s'} } } }
+    });
+
+    chartInstances.energy = new Chart(document.getElementById('chartEnergy'), {
+        type: 'line',
+        data: { labels: labels, datasets: [{ label: 'Specific Energy (J/m³)', data: energyData, borderColor: '#e67e22', backgroundColor: 'rgba(230, 126, 34, 0.1)', fill: true, tension: 0.4 }] },
+        options: { ...options, plugins: { title: { display: true, text: 'Energy Efficiency' } } }
+    });
+
+    chartInstances.guide = new Chart(document.getElementById('chartSystemGuide'), {
+        type: 'scatter',
+        data: {
+            datasets: [{
+                label: 'Pipe Scenarios',
+                data: vData.map((v, i) => ({ x: parseFloat(v), y: parseFloat(headData[i]) })),
+                backgroundColor: '#e74c3c',
+                pointRadius: 6
+            }]
+        },
+        options: {
+            ...options,
+            plugins: { title: { display: true, text: 'System Guide: Head vs Velocity' } },
+            scales: {
+                x: { 
+                    title: { display: true, text: 'Velocity (m/s)' }, 
+                    grid: { color: (ctx) => Math.abs(ctx.tick.value - targetV) < 0.05 ? 'rgba(39, 174, 96, 0.8)' : 'rgba(0,0,0,0.1)' } 
+                },
+                y: { title: { display: true, text: 'Total Pump Head (m)' } }
+            }
+        }
+    });
+
+    chartInstances.head = new Chart(document.getElementById('chartTotalHead'), {
+        type: 'line',
+        data: { labels: labels, datasets: [{ label: 'Pump Head Required (m)', data: headData, borderColor: '#9b59b6', fill: false }] },
+        options: options
+    });
+
+    chartInstances.major = new Chart(document.getElementById('chartMajor'), {
+        type: 'bar',
+        data: { labels: labels, datasets: [{ label: 'Major Loss (m)', data: majorData, backgroundColor: '#2ecc71' }] },
+        options: options
+    });
+
+    chartInstances.minor = new Chart(document.getElementById('chartMinor'), {
+        type: 'bar',
+        data: { labels: labels, datasets: [{ label: 'Minor Loss (m)', data: minorData, backgroundColor: '#f1c40f' }] },
+        options: options
+    });
+}
+</script>
+</body>
+</html>
